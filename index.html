@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>zs打飞机</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; touch-action: none; background: #000; }
+        canvas { display: block; }
+        #gameInfo { position: fixed; top: 10px; left: 10px; color: #fff; font-size: 18px; z-index: 10; }
+        .propState { display: inline-block; margin-left: 15px; padding: 2px 6px; background: rgba(255,255,255,0.3); border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <div id="gameInfo">
+        分数: <span id="score">0</span> 
+        血量: <span id="playerHp">3</span>
+        <span id="speedState" class="propState">子弹速度: 10</span>
+        <span id="bulletState" class="propState">弹道数量: 1</span>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let canvasWidth, canvasHeight;
+        let player = { x: 0, y: 0, width: 50, height: 50, hp: 3 };
+        let bullets = [];
+        let enemies = [];
+        let props = [];
+        let score = 0;
+        let gameFrame = 0;
+        let enemySpawnSpeed = 60;
+        let bulletSpeed = 10; // 初始子弹速度
+        let bulletCount = 1; // 初始弹道数量（1条）
+        let gameRunning = true;
+
+        // 适配全屏
+        function resizeCanvas() {
+            canvasWidth = window.innerWidth;
+            canvasHeight = window.innerHeight;
+            canvas.width = canvasWidth;
+            canvas.height = canvasHeight;
+            player.x = canvasWidth / 2 - player.width / 2;
+            player.y = canvasHeight - player.height - 20;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // 触摸控制
+        canvas.addEventListener('touchstart', (e) => {
+            updatePlayerPos(e.touches[0].clientX);
+        });
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            updatePlayerPos(e.touches[0].clientX);
+        });
+        function updatePlayerPos(touchX) {
+            player.x = touchX - player.width / 2;
+            player.x = Math.max(0, Math.min(canvasWidth - player.width, player.x));
+        }
+
+        // 生成子弹（按当前弹道数量生成）
+        function spawnBullet() {
+            // 计算每条弹道的X偏移（平均分布在飞机宽度内）
+            const spacing = player.width / (bulletCount + 1);
+            for (let i = 1; i <= bulletCount; i++) {
+                bullets.push({
+                    x: player.x + spacing * i - 2, // 每条弹道居中偏移
+                    y: player.y,
+                    width: 4,
+                    height: 15,
+                    damage: 10
+                });
+            }
+        }
+
+        // 生成敌人
+        function spawnEnemy() {
+            const enemyHp = Math.floor(Math.random()*31)+500;
+            enemies.push({
+                x: Math.random()*(canvasWidth-50),
+                y: -60,
+                width: 50,
+                height: 50,
+                hp: enemyHp,
+                maxHp: enemyHp,
+                speed: Math.random()*2 + 2 + (gameFrame/1000)
+            });
+            if (gameFrame%1000 === 0 && enemySpawnSpeed>20) enemySpawnSpeed -=10;
+        }
+
+        // 生成道具（0=子弹速度+1，1=弹道+1，2=回血）
+        function spawnProp() {
+            const type = Math.floor(Math.random()*3);
+            const colors = ['#ffd700','#1e90ff','#32cd32'];
+            props.push({
+                x: Math.random()*(canvasWidth-30),
+                y: -40,
+                width: 30,
+                height: 30,
+                type: type,
+                color: colors[type],
+                speed: 3
+            });
+        }
+
+        // 碰撞检测
+        function checkCollision(a,b) {
+            return a.x < b.x + b.width && a.x+a.width > b.x && a.y < b.y + b.height && a.y+a.height > b.y;
+        }
+
+        // 更新游戏逻辑
+        function updateGame() {
+            if (!gameRunning) return;
+
+            // 生成元素
+            if (gameFrame%15 === 0) spawnBullet();
+            if (gameFrame%enemySpawnSpeed === 0) spawnEnemy();
+            if (gameFrame%200 === 0) spawnProp();
+
+            // 更新子弹
+            bullets = bullets.filter(b => {
+                b.y -= bulletSpeed;
+                return b.y > -b.height;
+            });
+
+            // 更新敌人
+            enemies = enemies.filter(enemy => {
+                enemy.y += enemy.speed;
+                // 碰撞玩家
+                if (checkCollision(enemy, player)) {
+                    player.hp--;
+                    document.getElementById('playerHp').textContent = player.hp;
+                    if (player.hp <= 0) {
+                        gameRunning = false;
+                        alert(`游戏结束！最终分数: ${score}\n当前子弹速度: ${bulletSpeed}\n当前弹道数量: ${bulletCount}`);
+                    }
+                    return false;
+                }
+                return enemy.y < canvasHeight + enemy.height;
+            });
+
+            // 更新道具（拾取后叠加效果）
+            props = props.filter(prop => {
+                prop.y += prop.speed;
+                if (checkCollision(prop, player)) {
+                    switch(prop.type) {
+                        case 0: // 子弹速度+1（永久叠加）
+                            bulletSpeed += 1;
+                            document.getElementById('speedState').textContent = `子弹速度: ${bulletSpeed}`;
+                            break;
+                        case 1: // 弹道数量+1（永久叠加）
+                            bulletCount += 1;
+                            document.getElementById('bulletState').textContent = `弹道数量: ${bulletCount}`;
+                            break;
+                        case 2: // 回血
+                            player.hp = Math.min(3, player.hp + 1);
+                            document.getElementById('playerHp').textContent = player.hp;
+                            break;
+                    }
+                    return false;
+                }
+                return prop.y < canvasHeight + prop.height;
+            });
+
+            // 子弹击中敌人
+            bullets.forEach(bullet => {
+                enemies.forEach(enemy => {
+                    if (checkCollision(bullet, enemy)) {
+                        enemy.hp -= bullet.damage;
+                        if (enemy.hp <= 0) {
+                            score += 1;
+                            document.getElementById('score').textContent = score;
+                        }
+                    }
+                });
+            });
+            // 移除被击毁的敌人
+            enemies = enemies.filter(enemy => enemy.hp > 0);
+
+            gameFrame++;
+        }
+
+        // 绘制游戏
+        function drawGame() {
+            // 清空画布
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+            // 绘制玩家
+            ctx.fillStyle = '#00ff00';
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+
+            // 绘制子弹
+            ctx.fillStyle = '#fff';
+            bullets.forEach(b => ctx.fillRect(b.x, b.y, b.width, b.height));
+
+            // 绘制敌人
+            enemies.forEach(enemy => {
+                ctx.fillStyle = enemy.hp > enemy.maxHp/2 ? '#ff0000' : '#ff9900';
+                ctx.fillRect(enemy.x, enemy.y, enemy.width, enemy.height);
+                // 敌人血量条
+                ctx.fillStyle = '#00ff00';
+                ctx.fillRect(enemy.x, enemy.y - 10, enemy.width*(enemy.hp/enemy.maxHp), 5);
+            });
+
+            // 绘制道具
+            props.forEach(prop => {
+                ctx.fillStyle = prop.color;
+                ctx.fillRect(prop.x, prop.y, prop.width, prop.height);
+            });
+        }
+
+        // 游戏主循环
+        function gameLoop() {
+            updateGame();
+            drawGame();
+            requestAnimationFrame(gameLoop);
+        }
+        gameLoop();
+    </script>
+</body>
+</html>
